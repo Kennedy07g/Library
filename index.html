@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bookmarks</title>
+<style>
+:root{color-scheme:dark;box-sizing:border-box;--bg:#131313;--card:#1e1e1e;--line:#333;--text:#f2f2f2;--mute:#a9ada0;--lime:#c5f27b;--moss:#27340f;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 Roboto,system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+button{cursor:pointer}.main-btn{background:var(--lime);color:#131313;border:0;font-weight:600}
+.app{display:grid;grid-template-columns:220px 1fr;gap:24px;padding:20px;max-width:1300px;margin:auto}
+nav{display:flex;flex-direction:column;gap:4px}nav button{border:0;background:none;text-align:left}
+nav button[aria-current=true]{background:var(--lime);color:#131313;font-weight:600}
+.bar{display:flex;gap:10px;margin-bottom:20px}.bar input{flex:1;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+.card{background:var(--card);border-radius:18px;overflow:hidden;padding:0;border:0;text-align:left;display:block}
+.thumb{height:90px;background:var(--moss);color:var(--lime);font-size:32px;font-weight:700;display:grid;place-items:center}
+.body{padding:12px;overflow-wrap:anywhere}.mute{color:var(--mute);font-size:13px}
+.tag{display:inline-block;background:var(--moss);color:var(--lime);border-radius:8px;padding:2px 9px;margin:6px 6px 0 0;font-size:13px}
+dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:18px;width:min(420px,92vw);overflow-wrap:anywhere}
+dialog input{width:100%;margin-bottom:10px;background:var(--bg)}a{color:var(--lime)}
+@media(max-width:700px){.app{grid-template-columns:1fr}nav{flex-direction:row;overflow-x:auto;white-space:nowrap}}
+</style></head><body>
+<div class="app">
+<aside><h2>Bookmarks</h2><nav id="nav"></nav><p><button id="auth" type="button">Sign in with Google</button></p></aside>
+<main><div class="bar"><input id="q" type="search" placeholder="Search title, link or tag" aria-label="Search"><button class="main-btn" id="add">Add bookmark</button></div>
+<h1 id="title"></h1><p class="mute" id="count"></p><div class="grid" id="grid"></div></main></div>
+<dialog id="dlg"></dialog>
+<script type="module">
+import{initializeApp}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import{getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import{getFirestore,collection,addDoc,updateDoc,doc,onSnapshot,query,orderBy,serverTimestamp}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+const app=initializeApp({apiKey:"AIzaSyAaodrRf0v5tz93S5PaziH-ymgfQgVh-6g",authDomain:"library-c47b7.firebaseapp.com",projectId:"library-c47b7",storageBucket:"library-c47b7.firebasestorage.app",messagingSenderId:"159942060571",appId:"1:159942060571:web:4464285c9e9f1686a166be"});
+const auth=getAuth(app),db=getFirestore(app);
+const fail=e=>alert('That did not work: '+(e.code||e.message));
+let items=[],view='All bookmarks',uid=null,stop=null;
+const cols=['Design & UI','Android Dev','Articles & Reading','Tools & Utils'];
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
+const btn=(text,fn,cls)=>{const b=el('button',text,cls);b.type='button';b.onclick=fn;return b};
+const host=u=>{try{return new URL(u).hostname}catch(e){return u}};
+function render(){
+ $('nav').replaceChildren(...['All bookmarks','Untagged',...cols,'Trash'].map(v=>{const b=btn(v,()=>{view=v;render()});b.setAttribute('aria-current',v===view);return b}));
+ const q=$('q').value.toLowerCase();
+ const list=items.filter(b=>(view==='Trash'?b.x:!b.x&&(view==='All bookmarks'||(view==='Untagged'?!b.g:b.c===view)))&&(b.t+b.u+b.g).toLowerCase().includes(q));
+ $('title').textContent=view;$('count').textContent=list.length+(list.length===1?' bookmark':' bookmarks');
+ $('grid').replaceChildren(...list.map(b=>{const c=btn('',()=>detail(b),'card'),d=el('div','','body');
+  d.append(el('div',host(b.u),'mute'),el('strong',b.t),el('div'));
+  b.g.split(',').filter(s=>s.trim()).forEach(s=>d.lastChild.append(el('span','#'+s.trim(),'tag')));
+  c.append(el('div',host(b.u)[0].toUpperCase(),'thumb'),d);return c}));
+ if(!list.length)$('grid').append(el('p',q?'No matches. Try another word.':'Nothing here yet.','mute'));
+}
+function detail(b){
+ const d=$('dlg'),a=el('a',b.u);if(/^https?:/i.test(b.u))a.href=b.u;a.target='_blank';a.rel='noopener';
+ d.replaceChildren(el('h2',b.t),a,el('p',b.c+(b.g?' | '+b.g:''),'mute'),
+  btn(b.x?'Restore':'Move to Trash',()=>{d.close();updateDoc(doc(db,'users',uid,'bookmarks',b.id),{trashed:!b.x}).catch(fail)}),' ',btn('Close',()=>d.close()));
+ d.showModal();
+}
+$('add').onclick=()=>{
+ if(!uid)return alert('Sign in with Google first.');
+ const d=$('dlg'),f=el('form'),u=el('input'),t=el('input'),g=el('input'),c=el('select');
+ u.type='url';u.required=true;u.placeholder='https://link';t.placeholder='Title (optional)';g.placeholder='Tags, separated by commas';
+ cols.forEach(n=>c.append(el('option',n)));
+ f.append(el('h2','Add bookmark'),u,t,g,c,' ',el('button','Save bookmark','main-btn'),' ',btn('Cancel',()=>d.close()));
+ f.onsubmit=e=>{e.preventDefault();if(!/^https?:\/\//i.test(u.value))return;
+  d.close();addDoc(collection(db,'users',uid,'bookmarks'),{title:t.value||host(u.value),url:u.value,collection:c.value,tags:g.value.split(',').map(x=>x.trim()).filter(Boolean),trashed:false,createdAt:serverTimestamp()}).catch(fail)};
+ d.replaceChildren(f);d.showModal();
+};
+$('q').oninput=render;
+$('auth').onclick=()=>(uid?signOut(auth):signInWithPopup(auth,new GoogleAuthProvider())).catch(fail);
+onAuthStateChanged(auth,user=>{
+ if(stop)stop();stop=null;items=[];uid=user?user.uid:null;$('dlg').close();
+ $('auth').textContent=user?'Sign out':'Sign in with Google';
+ if(user)stop=onSnapshot(query(collection(db,'users',uid,'bookmarks'),orderBy('createdAt','desc')),snap=>{
+  items=snap.docs.map(d=>{const v=d.data();return{id:d.id,t:v.title||'',u:v.url||'',c:v.collection||'',g:(v.tags||[]).join(', '),x:!!v.trashed}});render()},fail);
+ render();
+});
+render();
+</script></body></html>
